@@ -6,7 +6,7 @@ license: MIT
 
 # FolioDelta
 
-For a short reply to Finance, run `--finance-reply` and add `--review-refunds` when appropriate. When editing, carry over the final source-reference line and keep the filename and physical line beside any additional example you retain. Review file basenames for sensitive names before sharing. Deliver the draft to the operator.
+For a short reply to Finance, run `--finance-reply` and add `--review-refunds` when appropriate. When editing, carry over any shown-versus-remaining order subtotal and the final source-reference line and keep the filename and physical line beside any additional example you retain. Review file basenames for sensitive names before sharing. Deliver the draft to the operator.
 
 Help the operator decide which original records to inspect before explaining a difference to a colleague. The local comparator requires Python 3.10 or newer and uses only its standard library.
 

@@ -83,6 +83,21 @@ class BusinessChecks(unittest.TestCase):
         self.assertEqual(demo.returncode, 0)
         self.assertIn("Fictional demo orders", demo.stdout)
 
+    def test_finance_reply_accounts_for_orders_not_shown(self):
+        left = self.write("left.csv", [(k, STAMP, "10", "USD") for k in "ABCD"])
+        right = self.write("right.csv", [(k, STAMP, total, "USD")
+                                        for k, total in zip("ABCD", ("15", "14", "13", "8"))])
+        for first, second, bridge in (
+            (left, right, "Shown orders: +12.00 USD; remaining 1 order: -2.00 USD; net: +10.00 USD."),
+            (right, left, "Shown orders: -12.00 USD; remaining 1 order: +2.00 USD; net: -10.00 USD."),
+        ):
+            with self.subTest(first=first.name):
+                reply = self.run_cli(first, second, "--finance-reply")
+                self.assertEqual(reply.returncode, 0, reply.stderr)
+                self.assertIn(bridge, reply.stdout)
+                self.assertNotIn("- D:", reply.stdout)
+                self.assertIn("Source references", reply.stdout.splitlines()[-1])
+
     def test_no_shared_keys_routes_to_export_scope_even_if_totals_and_scope_match(self):
         a = self.write("a", [("#101", STAMP, "25", "USD")])
         b = self.write("b", [("101", STAMP, "25", "USD")])
