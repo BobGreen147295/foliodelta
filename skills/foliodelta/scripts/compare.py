@@ -11,7 +11,7 @@ from pathlib import Path
 NORMAL = ("order_id", "created_at", "total", "currency")
 SHOPIFY = ("Name", "Created at", "Total", "Currency")
 # Supported settlement currencies and their minor-unit precision.
-PRECISION = {"USD": 2, "EUR": 2, "GBP": 2, "CAD": 2, "AUD": 2, "NZD": 2,
+PRECISION = {"USD": 2, "EUR": 2, "GBP": 2, "MXN": 2, "CAD": 2, "AUD": 2, "NZD": 2,
              "CHF": 2, "SGD": 2, "HKD": 2, "CNY": 2, "JPY": 0, "KWD": 3}
 
 

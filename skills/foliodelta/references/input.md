@@ -9,7 +9,7 @@ Supply two UTF-8 CSV files from the same store. A UTF-8 BOM and quoted commas ar
 
 Order names are case-sensitive. Use the same store and order naming scheme on both sides. Other fields, including contact details, are excluded from output. Order names, amounts, timestamps and source row numbers **are included**. A row number is the starting physical line in the original file including its header.
 
-Amounts use a decimal point and no thousands separators. Supported currencies are USD, EUR, GBP, CAD, AUD, NZD, CHF, SGD, HKD and CNY at two decimal places, JPY at zero and KWD at three. Trailing zeroes may exceed the currency precision. Values with nonzero excess precision are rejected. The two files must use one currency. Creation times require a numeric UTC offset or Z; equal instants in different time zones match. A validated header-only file can be compared to a populated file; two empty files have no currency.
+Amounts use a decimal point and no thousands separators. Supported currencies are USD, EUR, GBP, MXN, CAD, AUD, NZD, CHF, SGD, HKD and CNY at two decimal places, JPY at zero and KWD at three. Trailing zeroes may exceed the currency precision. Values with nonzero excess precision are rejected. The two files must use one currency. Creation times require a numeric UTC offset or Z; equal instants in different time zones match. A validated header-only file can be compared to a populated file; two empty files have no currency.
 
 Default output covers order presence, recorded total and creation time. A change in item mix with the same order summary is outside this contract.
 

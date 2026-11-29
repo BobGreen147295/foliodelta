@@ -161,6 +161,20 @@ class BusinessChecks(unittest.TestCase):
         self.assertNotIn("private", json.dumps(r))
         self.assertNotIn("secret", json.dumps(r))
 
+    def test_mxn_uses_two_decimal_places_in_finance_reply(self):
+        left = self.write("early.csv", [("A", STAMP, "20.25", "MXN")])
+        right = self.write("late.csv", [("A", STAMP, "12.05", "MXN")])
+        result = self.result(left, right)
+        self.assertEqual((result["currency"], result["precision"], result["delta_minor"]),
+                         ("MXN", 2, -820))
+        reply = self.run_cli(left, right, "--finance-reply")
+        self.assertEqual(reply.returncode, 0, reply.stderr)
+        self.assertIn("The file difference is -8.20 MXN", reply.stdout)
+        invalid = self.write("invalid.csv", [("A", STAMP, "12.051", "MXN")])
+        rejected = self.run_cli(left, invalid, "--finance-reply")
+        self.assertEqual(rejected.returncode, 2)
+        self.assertIn("exceeds currency precision", rejected.stderr)
+
     def test_empty_one_side_and_currency_precision(self):
         empty = self.write("empty", [])
         for unit, value, expected in [("JPY", "31.00", 31), ("KWD", "4.321", 4321), ("USD", "-0.01", -1)]:
