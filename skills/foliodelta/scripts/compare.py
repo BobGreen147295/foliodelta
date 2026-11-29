@@ -192,9 +192,10 @@ def finance_reply(report, files, money):
           f"the right file {right} totals {money(report['right_minor'])}. "
           f"The file difference is {money(report['delta_minor'])} (right minus left).")
     changes = report["changes"]
-    if changes:
-        print(f"Order evidence ({min(3, len(changes))} of {len(changes)} differing orders, largest absolute change first):")
-    for item in changes[:3]:
+    shown = changes[:3]
+    if shown:
+        print(f"Order evidence ({len(shown)} of {len(changes)} differing orders, largest absolute change first):")
+    for item in shown:
         citations = []
         locations = []
         for side, name in (("left", left), ("right", right)):
@@ -209,6 +210,18 @@ def finance_reply(report, files, money):
         print(f"- {item['order']}: {money(item['delta_minor'])}; " + "; ".join(citations) + ".")
         if not references:
             references.append(f"{item['order']} order [{', '.join(locations)}]")
+    remaining_count = len(changes) - len(shown)
+    if remaining_count:
+        shown_delta = sum(item["delta_minor"] for item in shown)
+        net_delta = report["delta_minor"]
+
+        def signed_money(minor):
+            return ("+" if minor > 0 else "") + money(minor)
+
+        label = "order" if remaining_count == 1 else "orders"
+        print(f"Shown orders: {signed_money(shown_delta)}; "
+              f"remaining {remaining_count} {label}: {signed_money(net_delta - shown_delta)}; "
+              f"net: {signed_money(net_delta)}.")
     refunds = report.get("recorded_refunds")
     if refunds is not None:
         delta = refunds["comparable_delta_minor"]
