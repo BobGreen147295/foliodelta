@@ -57,6 +57,11 @@ to check before closing. To label the exports, pass `--left-exported-at` and `--
 with the operator's snapshot times (include dates and time zones when known), and `--left-date-range`
 and `--right-date-range` with the date filters actually applied. Omitted values appear as
 “not provided”; these labels are not inferred from order creation times and do not confirm comparability.
+Use `--amount-metric order-total` or `--amount-metric net-paid-after-refunds` only when both
+inputs use that definition. The reply labels that choice as operator-declared and suggests
+checks by direction. Without a declaration it asks what the amount represents. It does not
+read transactions or verify collection or settlement from order exports.
+
 
 
 The English finance draft cites file basenames and physical lines next to up to three order differences and two refund examples. Totals cover the full comparison. Omit `--review-refunds` when the exports lack the native refund column. Review the draft locally before forwarding.

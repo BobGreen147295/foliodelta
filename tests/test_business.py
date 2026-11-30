@@ -100,11 +100,40 @@ class BusinessChecks(unittest.TestCase):
         facts, hypotheses = reply.stdout.split("Possible causes (not confirmed):")
         self.assertIn("-10.00 USD", facts)
         self.assertNotIn("refund", facts)
-        self.assertIn("does not verify either", hypotheses)
+        self.assertIn("No business cause inferred", hypotheses)
         self.assertIn("transaction ID", hypotheses)
         self.assertIn("Export scope is unconfirmed", hypotheses)
         self.assertEqual(self.run_cli(left, right, "--json", "--left-exported-at", "09:00").returncode, 2)
         self.assertEqual(self.run_cli(left, right, "--finance-reply", "--left-exported-at", "09:00\nFake").returncode, 2)
+
+    def test_finance_reply_uses_declared_metric_and_direction_without_deciding_payment(self):
+        a = self.write("before.csv", [("X", STAMP, "2499", "USD")])
+        b = self.write("after.csv", [("X", STAMP, "3198", "USD")])
+        for left, right, metric, expected, not_expected in [
+            (a, b, "order-total", "matching successful sale or capture", "refund"),
+            (b, a, "order-total", "removed items", "successful refund"),
+            (a, b, "net-paid-after-refunds", "check successful collections", "outstanding balance"),
+            (b, a, "net-paid-after-refunds", "match any successful refund", "successful sale or capture"),
+        ]:
+            with self.subTest(metric=metric, check=expected):
+                reply = self.run_cli(left, right, "--finance-reply", "--amount-metric", metric)
+                self.assertEqual(reply.returncode, 0, reply.stderr)
+                self.assertIn("(operator-declared)", reply.stdout)
+                self.assertIn(expected, reply.stdout)
+                self.assertNotIn(not_expected, reply.stdout)
+                self.assertIn("Payment collection not verified by these files", reply.stdout)
+                self.assertIn("provider's payout records separately", reply.stdout)
+        self.assertEqual(self.run_cli(a, b, "--json", "--amount-metric", "order-total").returncode, 2)
+        self.assertEqual(self.run_cli(a, b, "--finance-reply", "--amount-metric", "captured").returncode, 2)
+
+    def test_finance_metric_keeps_both_checks_when_amount_changes_offset(self):
+        a = self.write("before.csv", [("X", STAMP, "10", "USD"), ("Y", STAMP, "20", "USD")])
+        b = self.write("after.csv", [("X", STAMP, "20", "USD"), ("Y", STAMP, "10", "USD")])
+        reply = self.run_cli(a, b, "--finance-reply", "--amount-metric", "order-total")
+        self.assertEqual(reply.returncode, 0, reply.stderr)
+        self.assertIn("The file difference is 0.00 USD", reply.stdout)
+        self.assertIn("For a higher order total", reply.stdout)
+        self.assertIn("For a lower order total", reply.stdout)
 
     def test_finance_status_never_closes_on_equal_totals(self):
         left = self.write("early.csv", [("X", STAMP, "30", "USD"), ("Y", STAMP, "20", "USD")])
