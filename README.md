@@ -52,6 +52,13 @@ python skills/foliodelta/scripts/compare.py "first export.csv" "second export.cs
 python skills/foliodelta/scripts/compare.py "first export.csv" "second export.csv" --finance-reply --review-refunds
 ```
 
+The Finance reply shows the reconciliation status, observed file evidence, possible causes and what
+to check before closing. To label the exports, pass `--left-exported-at` and `--right-exported-at`
+with the operator's snapshot times (include dates and time zones when known), and `--left-date-range`
+and `--right-date-range` with the date filters actually applied. Omitted values appear as
+“not provided”; these labels are not inferred from order creation times and do not confirm comparability.
+
+
 The English finance draft cites file basenames and physical lines next to up to three order differences and two refund examples. Totals cover the full comparison. Omit `--review-refunds` when the exports lack the native refund column. Review the draft locally before forwarding.
 
 1. The operator checks store identity, time window and zone, order status filters, order ID meaning, and amount definition. Leave scope unconfirmed until these agree. Add `--scope-confirmed` to record the operator's declaration.

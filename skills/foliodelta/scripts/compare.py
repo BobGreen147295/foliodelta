@@ -185,9 +185,35 @@ def compare(left_path, right_path, confirmed=False, review_refunds=False):
     return report
 
 
-def finance_reply(report, files, money):
+def reconciliation_status(report):
+    if not report["key_overlap"]["shared"]:
+        return "Open: export comparability needs review (no shared order keys)."
+    if report["changes"]:
+        return "Open: order differences located; business cause not verified."
+    refunds = report.get("recorded_refunds")
+    if refunds and refunds["changes"]:
+        return "Open: recorded refund differences located; payment transfer not verified."
+    if refunds and refunds["missing_values"]:
+        return "Open: order fields agree; recorded refund comparison is incomplete."
+    return "Open: no differences in the fields compared; export coverage not independently verified."
+
+
+def metadata_label(value):
+    value = value.strip()
+    if not value or len(value) > 120 or not value.isprintable():
+        raise argparse.ArgumentTypeError("use 1–120 printable characters on one line")
+    return value
+
+
+def finance_reply(report, files, money, metadata):
     left, right = [json.dumps(name, ensure_ascii=not name.isprintable()) for name in files]
     references = []
+    print("Reconciliation status:", reconciliation_status(report))
+    for index, (side, name) in enumerate((("Left", left), ("Right", right))):
+        exported_at, date_range = metadata[index]
+        print(f"{side} {name} | export snapshot: {exported_at or 'not provided'} | "
+              f"export date range: {date_range or 'not provided'}")
+    print("Confirmed from the supplied files:")
     print(f"Finance, the left file {left} totals {money(report['left_minor'])}; "
           f"the right file {right} totals {money(report['right_minor'])}. "
           f"The file difference is {money(report['delta_minor'])} (right minus left).")
@@ -221,15 +247,30 @@ def finance_reply(report, files, money):
             references.append(f"{item['order']} refund [left {left} L{item['left_line']}, right {right} L{item['right_line']}]")
         if len(refunds["changes"]) > 2:
             print(f"Showing two of {len(refunds['changes'])} changed refund records.")
-        print("Payments: verify transaction status, amount, currency and date before confirming any transfer.")
-    print("Order Operations:", report["next_check"])
+    groups = report["review_groups"]
+    order_changes = "amount_changed" in groups
+    recorded_changes = refunds is not None and bool(refunds["changes"])
+    print("Possible causes (not confirmed):")
+    if order_changes:
+        print("- An order edit or refund may explain a changed amount; a CSV delta does not verify either.")
+    else:
+        print("- No business cause inferred from these files.")
+    print("Evidence needed before closing:")
     scope = "operator-declared" if report["scope"] == "operator_declared" else "unconfirmed"
-    print(f"Export scope is {scope}. The arithmetic can be checked from the files; business closure needs source evidence.")
+    print(f"- Export scope is {scope}. Retain the source export settings: store, date range, time zone, "
+          "filters and amount definition.")
+    if report["changes"] or not report["key_overlap"]["shared"]:
+        print("- Order Operations:", report["next_check"])
+    if order_changes or recorded_changes:
+        print("- Payments: match the original payment/refund record to the order and check transaction ID, "
+              "status, amount, currency and date before confirming any transfer.")
+    if refunds is not None and refunds["missing_values"]:
+        print("- Obtain the missing recorded refund fields or corresponding source payment records.")
     if references:
         print("Source references (retain this line when forwarding): " + " | ".join(references))
 
 
-def handoff(report, reply_files=None):
+def handoff(report, reply_files=None, metadata=None):
     def money(minor):
         scale = report["precision"]
         whole, fraction = divmod(abs(minor), 10**scale)
@@ -239,7 +280,7 @@ def handoff(report, reply_files=None):
     if report.get("sample") == "bundled_fictional":
         print("Fictional demo orders")
     if reply_files is not None:
-        finance_reply(report, reply_files, money)
+        finance_reply(report, reply_files, money, metadata)
         return
     print("Order reconciliation | scope:", report["scope"])
     print(f"Left ({report['left_count']} orders): {money(report['left_minor'])}")
@@ -290,7 +331,16 @@ def main():
     formats.add_argument("--json", action="store_true", help="write machine-readable evidence to stdout")
     formats.add_argument("--finance-reply", action="store_true", help="draft a short English reply citing CSV filenames and physical lines")
     parser.add_argument("--review-refunds", action="store_true", help="compare recorded Refunded Amount on matched Shopify orders")
+    for side in ("left", "right"):
+        parser.add_argument(f"--{side}-exported-at", type=metadata_label,
+                            help=f"operator-supplied {side} export snapshot label (finance reply only)")
+        parser.add_argument(f"--{side}-date-range", type=metadata_label,
+                            help=f"operator-supplied {side} export date range (finance reply only)")
     args = parser.parse_args()
+    metadata = ((args.left_exported_at, args.left_date_range),
+                (args.right_exported_at, args.right_date_range))
+    if not args.finance_reply and any(value is not None for pair in metadata for value in pair):
+        parser.error("export metadata options require --finance-reply")
     try:
         result = compare(args.left, args.right, args.scope_confirmed, args.review_refunds)
     except InputIssue as exc:
@@ -303,7 +353,7 @@ def main():
     else:
         if args.finance_reply:
             sys.stdout.reconfigure(encoding="utf-8")
-        handoff(result, (args.left.name, args.right.name) if args.finance_reply else None)
+        handoff(result, (args.left.name, args.right.name) if args.finance_reply else None, metadata)
 
 
 if __name__ == "__main__":

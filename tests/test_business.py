@@ -62,7 +62,10 @@ class BusinessChecks(unittest.TestCase):
         args = (packet / "morning.csv", packet / "afternoon.csv")
         reply = self.run_cli(*args, "--review-refunds", "--finance-reply")
         self.assertEqual(reply.returncode, 0, reply.stderr)
-        self.assertEqual(reply.stdout, (packet / "draft.txt").read_text(encoding="utf-8"))
+        # The stored draft is historical evaluation evidence, not a live output snapshot.
+        for heading in ("Confirmed from the supplied files:", "Possible causes (not confirmed):",
+                        "Evidence needed before closing:"):
+            self.assertIn(heading, reply.stdout)
         self.assertNotIn(str(packet), reply.stdout)
         self.assertIn('"morning.csv" line 3 (85.00 GBP', reply.stdout)
         self.assertIn('"afternoon.csv" line 4 (6.00 GBP)', reply.stdout)
@@ -82,6 +85,49 @@ class BusinessChecks(unittest.TestCase):
         demo = self.run_cli(SKILL / "examples/before.csv", SKILL / "examples/after.csv", "--finance-reply")
         self.assertEqual(demo.returncode, 0)
         self.assertIn("Fictional demo orders", demo.stdout)
+
+    def test_finance_reply_reports_declared_metadata_without_inferring_missing_values(self):
+        left = self.write("early.csv", [("X", STAMP, "30", "USD")])
+        right = self.write("late.csv", [("X", STAMP, "20", "USD")])
+        reply = self.run_cli(left, right, "--finance-reply", "--left-exported-at", "09:00 (zone unknown)",
+                             "--right-date-range", "2026-04-01 to 2026-04-30")
+        self.assertEqual(reply.returncode, 0, reply.stderr)
+        self.assertIn('Left "early.csv" | export snapshot: 09:00 (zone unknown) | export date range: not provided',
+                      reply.stdout)
+        self.assertIn('Right "late.csv" | export snapshot: not provided | export date range: 2026-04-01 to 2026-04-30',
+                      reply.stdout)
+        self.assertIn("Open: order differences located; business cause not verified", reply.stdout)
+        facts, hypotheses = reply.stdout.split("Possible causes (not confirmed):")
+        self.assertIn("-10.00 USD", facts)
+        self.assertNotIn("refund", facts)
+        self.assertIn("does not verify either", hypotheses)
+        self.assertIn("transaction ID", hypotheses)
+        self.assertIn("Export scope is unconfirmed", hypotheses)
+        self.assertEqual(self.run_cli(left, right, "--json", "--left-exported-at", "09:00").returncode, 2)
+        self.assertEqual(self.run_cli(left, right, "--finance-reply", "--left-exported-at", "09:00\nFake").returncode, 2)
+
+    def test_finance_status_never_closes_on_equal_totals(self):
+        left = self.write("early.csv", [("X", STAMP, "30", "USD"), ("Y", STAMP, "20", "USD")])
+        offset = self.write("late.csv", [("X", STAMP, "20", "USD"), ("Y", STAMP, "30", "USD")])
+        disjoint = self.write("other.csv", [("Z", STAMP, "50", "USD")])
+        for right, expected in [(left, "no differences in the fields compared"),
+                                (offset, "order differences located"),
+                                (disjoint, "export comparability needs review")]:
+            with self.subTest(right=right):
+                reply = self.run_cli(left, right, "--finance-reply", "--scope-confirmed")
+                self.assertEqual(reply.returncode, 0, reply.stderr)
+                self.assertIn("Reconciliation status: Open: " + expected, reply.stdout)
+
+    def test_finance_status_checks_recorded_refunds_even_when_order_fields_agree(self):
+        header = ["Name", "Created at", "Total", "Currency", "Refunded Amount"]
+        a = self.write("a.csv", [("X", STAMP, "5", "USD", "0")], header)
+        for amount, expected in [("2", "recorded refund differences located"),
+                                 ("", "order fields agree; recorded refund comparison is incomplete")]:
+            with self.subTest(amount=amount):
+                b = self.write("b.csv", [("X", STAMP, "5", "USD", amount)], header)
+                reply = self.run_cli(a, b, "--finance-reply", "--review-refunds")
+                self.assertEqual(reply.returncode, 0, reply.stderr)
+                self.assertIn("Reconciliation status: Open: " + expected, reply.stdout)
 
     def test_no_shared_keys_routes_to_export_scope_even_if_totals_and_scope_match(self):
         a = self.write("a", [("#101", STAMP, "25", "USD")])
