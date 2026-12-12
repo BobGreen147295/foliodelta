@@ -10,7 +10,7 @@ from pathlib import Path
 
 NORMAL = ("order_id", "created_at", "total", "currency")
 SHOPIFY = ("Name", "Created at", "Total", "Currency")
-PAYMENT_FIELDS = ("Financial Status", "Paid at")
+PAYMENT_FIELDS = ("Financial Status", "Paid at", "Outstanding Balance")
 PAYMENT_CHECK = ("Check successful CAPTURE or SALE transactions for this order by amount, currency and cutoff. "
                  "Payment fields alone verify neither collection nor bank receipt. Match the full payout to a bank credit separately.")
 # Supported settlement currencies and their minor-unit precision.
@@ -40,6 +40,12 @@ def minor_units(value, unit, location, field):
         raise InputIssue(f"{location}: {field} exceeds currency precision")
     minor = int(whole + fraction[:scale].ljust(scale, "0"))
     return -minor if value.startswith("-") else minor
+
+
+def format_amount(minor, scale):
+    whole, fraction = divmod(abs(minor), 10**scale)
+    decimal = f".{fraction:0{scale}d}" if scale else ""
+    return f"{'-' if minor < 0 else ''}{whole}{decimal}"
 
 
 def utc_timestamp(stamp, location, field):
@@ -171,11 +177,16 @@ def compare(left_path, right_path, confirmed=False, review_refunds=False):
         for field in PAYMENT_FIELDS:
             if not a or not b or field not in a[4] or field not in b[4]:
                 continue
+            if field == "Outstanding Balance" and (not a[4][field] or not b[4][field]):
+                continue
             values = {}
             for side, record in (("left", a), ("right", b)):
                 value = record[4][field]
                 if value and field == "Paid at":
                     value = utc_timestamp(value, f"{side}, line {record[0]}", field)
+                if field == "Outstanding Balance":
+                    balance = minor_units(value, lu, f"{side}, line {record[0]}", field)
+                    value = format_amount(balance, PRECISION[lu])
                 if value and (not value.isprintable() or len(value) > 80):
                     raise InputIssue(f"{side}, line {record[0]}: invalid {field}")
                 values[side] = value
@@ -278,9 +289,10 @@ def finance_reply(report, files, money, metadata, amount_metric):
           f"the right file {right} totals {money(report['right_minor'])}. "
           f"The file difference is {money(report['delta_minor'])} (right minus left).")
     changes = report["changes"]
-    if changes:
-        print(f"Order evidence ({min(3, len(changes))} of {len(changes)} differing orders, largest absolute change first):")
-    for item in changes[:3]:
+    shown = changes[:3]
+    if shown:
+        print(f"Order evidence ({len(shown)} of {len(changes)} differing orders, largest absolute change first):")
+    for item in shown:
         citations = []
         locations = []
         for side, name in (("left", left), ("right", right)):
@@ -296,6 +308,18 @@ def finance_reply(report, files, money, metadata, amount_metric):
         print_payment_changes(item)
         if not references:
             references.append(f"{item['order']} order [{', '.join(locations)}]")
+    remaining_count = len(changes) - len(shown)
+    if remaining_count:
+        shown_delta = sum(item["delta_minor"] for item in shown)
+        net_delta = report["delta_minor"]
+
+        def signed_money(minor):
+            return ("+" if minor > 0 else "") + money(minor)
+
+        label = "order" if remaining_count == 1 else "orders"
+        print(f"Shown orders: {signed_money(shown_delta)}; "
+              f"remaining {remaining_count} {label}: {signed_money(net_delta - shown_delta)}; "
+              f"net: {signed_money(net_delta)}.")
     refunds = report.get("recorded_refunds")
     if refunds is not None:
         delta = refunds["comparable_delta_minor"]
@@ -351,10 +375,7 @@ def finance_reply(report, files, money, metadata, amount_metric):
 
 def handoff(report, reply_files=None, metadata=None, amount_metric=None):
     def money(minor):
-        scale = report["precision"]
-        whole, fraction = divmod(abs(minor), 10**scale)
-        decimal = f".{fraction:0{scale}d}" if scale else ""
-        return f"{'-' if minor < 0 else ''}{whole}{decimal} {report['currency']}"
+        return format_amount(minor, report["precision"]) + " " + report["currency"]
 
     if report.get("sample") == "bundled_fictional":
         print("Fictional demo orders")

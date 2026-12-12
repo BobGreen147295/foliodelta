@@ -84,6 +84,29 @@ class BusinessChecks(unittest.TestCase):
         b = export("b", ["Paid at"], ["malformed"])
         self.assertIn("right, line 2: Paid at", self.run_cli(a, b).stderr)
 
+    def test_installment_balance_changes_without_status_or_total_change(self):
+        header = ["Name", "Created at", "Total", "Currency", "Financial Status", "Paid at"]
+        order = ["SYN-DEPOSIT-01", STAMP, "3000", "USD", "partially_paid", ""]
+        def snapshot(name, balance):
+            return self.write(name, [order + [balance]], header + ["Outstanding Balance"])
+        left = snapshot("a.csv", "1500")
+        right = snapshot("b.csv", "500.00")
+        report = self.result(left, right)
+        change, = report["changes"]
+        self.assertEqual(change["payment_changes"], {"Outstanding Balance": {"left": "1500.00", "right": "500.00"}})
+        self.assertEqual((change["delta_minor"], report["delta_minor"]), (0, 0))
+        self.assertEqual(list(report["review_groups"]), ["payment_changed"])
+        for flags in ([], ["--finance-reply"]):
+            text = self.run_cli(left, right, *flags).stdout
+            self.assertIn("Outstanding Balance: 1500.00 -> 500.00", text)
+            self.assertIn("neither collection nor bank receipt", text)
+        self.assertEqual(self.result(left, snapshot("same", "1500.00"))["changes"], [])
+        self.assertEqual(self.result(left, self.write("missing", [order], header))["changes"], [])
+        self.assertEqual(self.result(left, snapshot("blank", ""))["changes"], [])
+        self.assertEqual(self.result(left, snapshot("zero", "0"))["changes"][0]["payment_changes"]
+                         ["Outstanding Balance"]["right"], "0.00")
+        self.assertIn("right, line 2", self.run_cli(left, snapshot("bad", "1.001")).stderr)
+
     def test_timestamp_only_and_offsetting_changes(self):
         left = self.write("a", [(k, STAMP, "10", "EUR") for k in "ABC"])
         right = self.write("b", [("A", STAMP, "11", "EUR"), ("B", STAMP, "9", "EUR"),
@@ -120,6 +143,35 @@ class BusinessChecks(unittest.TestCase):
         demo = self.run_cli(SKILL / "examples/before.csv", SKILL / "examples/after.csv", "--finance-reply")
         self.assertEqual(demo.returncode, 0)
         self.assertIn("Fictional demo orders", demo.stdout)
+
+    def test_finance_reply_accounts_for_orders_not_shown(self):
+        left = self.write("left.csv", [(k, STAMP, "10", "USD") for k in "ABCD"])
+        right = self.write("right.csv", [(k, STAMP, total, "USD")
+                                        for k, total in zip("ABCD", ("15", "14", "13", "8"))])
+        for first, second, bridge in (
+            (left, right, "Shown orders: +12.00 USD; remaining 1 order: -2.00 USD; net: +10.00 USD."),
+            (right, left, "Shown orders: -12.00 USD; remaining 1 order: +2.00 USD; net: -10.00 USD."),
+        ):
+            with self.subTest(first=first.name):
+                reply = self.run_cli(first, second, "--finance-reply")
+                self.assertEqual(reply.returncode, 0, reply.stderr)
+                self.assertIn(bridge, reply.stdout)
+                self.assertNotIn("- D:", reply.stdout)
+                self.assertIn("Source references", reply.stdout.splitlines()[-1])
+
+    def test_mxn_uses_two_decimal_places_in_finance_reply(self):
+        left = self.write("early.csv", [("A", STAMP, "20.25", "MXN")])
+        right = self.write("late.csv", [("A", STAMP, "12.05", "MXN")])
+        result = self.result(left, right)
+        self.assertEqual((result["currency"], result["precision"], result["delta_minor"]),
+                         ("MXN", 2, -820))
+        reply = self.run_cli(left, right, "--finance-reply")
+        self.assertEqual(reply.returncode, 0, reply.stderr)
+        self.assertIn("The file difference is -8.20 MXN", reply.stdout)
+        invalid = self.write("invalid.csv", [("A", STAMP, "12.051", "MXN")])
+        rejected = self.run_cli(left, invalid, "--finance-reply")
+        self.assertEqual(rejected.returncode, 2)
+        self.assertIn("exceeds currency precision", rejected.stderr)
 
     def test_finance_reply_reports_declared_metadata_without_inferring_missing_values(self):
         left = self.write("early.csv", [("X", STAMP, "30", "USD")])

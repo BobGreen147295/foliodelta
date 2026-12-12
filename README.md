@@ -36,6 +36,8 @@ python skills/foliodelta/scripts/compare.py skills/foliodelta/examples/deposit-n
 
 On line 2 of both files, `SYN-DEPOSIT-01` stays at 3,000.00 USD. `Financial Status` changes from `partially_paid` to `paid` and `Paid at` gains a timestamp. Check the successful payment transactions to determine what was collected by the cutoff. The order exports alone leave the final payment amount and bank receipt unverified.
 
+For an intermediate installment the status may stay `partially_paid`. When both exports supply `Outstanding Balance`, a change from 1,500.00 to 500.00 USD flags the order even if its total and payment timestamp stay the same. A blank or missing balance is skipped. Verify the reason for the reduction against the source transactions.
+
 ### Review recorded refunds
 
 To check the refund explanation in the same demo, rerun the command above with `--review-refunds`. DEMO-722 has the same 25.00 USD order total on both sides, while its recorded refund changes from 0.00 to 6.25 USD. Two shared orders have comparable refund values; two one-sided orders are excluded. The 6.25 USD observation is separate from the −46.50 USD order-total difference. Payment status and date still require the underlying transactions.
