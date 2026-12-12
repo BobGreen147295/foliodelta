@@ -5,3 +5,5 @@ __pycache__/
 .env.*
 *.csv
 !skills/foliodelta/examples/*.csv
+!evaluations/payment-handoff-2026-12-01/before.csv
+!evaluations/payment-handoff-2026-12-01/after.csv

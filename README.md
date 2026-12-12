@@ -26,6 +26,16 @@ For a team handoff, the report also groups **all** affected orders, including th
 
 The handoff starts with the number of order keys shared by both files and the counts unique to each side. When both have orders but no keys match, the first check is the store, identifier format and export windows. Otherwise the demo points the operator to DEMO-721 on line 4 of the left file.
 
+### Find a payment change when the order total stays the same
+
+Try the two synthetic furniture order snapshots from [November 30](skills/foliodelta/examples/deposit-nov30.csv) and [December 10](skills/foliodelta/examples/deposit-dec10.csv).
+
+```sh
+python skills/foliodelta/scripts/compare.py skills/foliodelta/examples/deposit-nov30.csv skills/foliodelta/examples/deposit-dec10.csv --finance-reply --amount-metric order-total
+```
+
+On line 2 of both files, `SYN-DEPOSIT-01` stays at 3,000.00 USD. `Financial Status` changes from `partially_paid` to `paid` and `Paid at` gains a timestamp. Check the successful payment transactions to determine what was collected by the cutoff. The order exports alone leave the final payment amount and bank receipt unverified.
+
 ### Review recorded refunds
 
 To check the refund explanation in the same demo, rerun the command above with `--review-refunds`. DEMO-722 has the same 25.00 USD order total on both sides, while its recorded refund changes from 0.00 to 6.25 USD. Two shared orders have comparable refund values; two one-sided orders are excluded. The 6.25 USD observation is separate from the −46.50 USD order-total difference. Payment status and date still require the underlying transactions.
@@ -51,6 +61,16 @@ python skills/foliodelta/scripts/compare.py "first export.csv" "second export.cs
 python skills/foliodelta/scripts/compare.py "first export.csv" "second export.csv" --json
 python skills/foliodelta/scripts/compare.py "first export.csv" "second export.csv" --finance-reply --review-refunds
 ```
+
+The Finance reply shows the reconciliation status, observed file evidence, possible causes and what
+to check before closing. To label the exports, pass `--left-exported-at` and `--right-exported-at`
+with the operator's snapshot times (include dates and time zones when known), and `--left-date-range`
+and `--right-date-range` with the date filters actually applied. Omitted values appear as
+“not provided”; these labels are not inferred from order creation times and do not confirm comparability.
+Use `--amount-metric order-total` or `--amount-metric net-paid-after-refunds` only when both
+inputs use that definition. The reply labels that choice as operator-declared and suggests
+checks by direction. Without a declaration it asks what the amount represents. It does not
+read transactions or verify collection or settlement from order exports.
 
 The English finance draft cites file basenames and physical lines next to up to three order differences and two refund examples. Totals cover the full comparison. Omit `--review-refunds` when the exports lack the native refund column. Review the draft locally before forwarding.
 
