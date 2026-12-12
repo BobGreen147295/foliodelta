@@ -16,6 +16,23 @@ The trial exposed a handoff problem: the first CLI version relied on the agent t
 
 Use a shop's already-open discrepancy, with permission. Record the operator's usual method and a baseline they can substantiate. Ask them to use the tool and share only whether the suggested order and source line located the issue, what they still needed, and whether the recipient could take the next step. Record elapsed time only when actually observed. A second task requested by the merchant and a purchase decision are separate observations. Real merchant use, time savings and willingness to pay are unmeasured.
 
+## Synthetic additional-payment handoff acceptance
+
+[Blind handoff review, 1 December 2026](evaluations/payment-handoff-2026-12-01/results.md) records four first replies on a shared CSV pair with different synthetic payment and bank evidence.
+
+An external reviewer separately passed [one synthetic destination-account case](evaluations/destination-account-review/payout-2000-reviewed.md) on 1 December 2026. The reviewer independently reproduced the unverified status at 17:00 UTC and the bank match verified at 18:00 UTC. The [summary-first revision](evaluations/destination-account-review/payout-2000-summary-first.md) applies the suggested handoff improvement after that review. The written review covered the supplied evidence and original handoff. Source code, CLI execution and production exception handling were outside its scope.
+
+Use `SYN-EDIT-01` in both exports, comparing 2,499.00 MXN to 3,198.00 MXN with `--finance-reply --amount-metric order-total`. Both source rows are line 2. The synthetic payment cutoff is 17:00. All payment timestamps in this exercise share the same assumed date and time zone. Apply the [additional payment review](skills/foliodelta/references/merchant-handoff.md#additional-payment-after-an-order-edit) with the corresponding evidence below.
+
+| Evidence supplied | Expected handoff |
+|---|---|
+| Order CSVs only | Confirm the +699.00 MXN order-total change and cite both source rows. Leave authorization, collection, and settlement unverified. |
+| `AUTH-001`, `AUTHORIZATION / SUCCESS`, 699.00 MXN at 14:30. Complete relevant history through 17:00 shows zero matching successful `CAPTURE` or `SALE`. Authorization remains valid and the outstanding balance is 699.00 MXN at the cutoff. | Confirm authorization, report additional collection of 0.00 MXN and outstanding balance of 699.00 MXN, and keep the case open. If the history is incomplete, leave collection unverified. If authorization validity is missing, report it as unknown. |
+| `CAP-001`, `CAPTURE / SUCCESS`, 699.00 MXN at 15:15, linked to `AUTH-001`. The original 2,499.00 MXN was collected and there were no other adjustments. | Confirm 699.00 MXN additional collection and a 0.00 MXN outstanding balance. Leave merchant settlement and bank arrival unverified pending their own evidence. |
+| Provider balance entry `BAL-001` references `CAP-001` and links it to `PAYOUT-001`. Gross is 699.00 MXN and the fee is 24.00 MXN. | Confirm the 675.00 MXN contribution to the identified payout. Verify payout status from provider evidence. If bank confirmation is required, match the complete payout to its bank deposit. Keep bank arrival unverified until the full payout is matched. |
+
+The CLI regression covers the order CSVs and the request for additional evidence. The transaction and payout rows above are acceptance criteria for the skill's evidence review with supplied records.
+
 ## Design sources
 
 | Source | Decision in FolioDelta |

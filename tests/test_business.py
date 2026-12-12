@@ -49,6 +49,64 @@ class BusinessChecks(unittest.TestCase):
         for phrase in ("Fictional demo", "operator_declared", "-46.50 USD", "DEMO-721", "left line 4", "cannot establish"):
             self.assertIn(phrase, text.stdout)
 
+    def test_deposit_without_balance_column(self):
+        pair = [SKILL / "examples" / name for name in ("deposit-nov30.csv", "deposit-dec10.csv")]
+        report = self.result(*pair)
+        self.assertEqual(report["sample"], "bundled_fictional")
+        self.assertEqual(report["delta_minor"], 0)
+        self.assertEqual(list(report["review_groups"]), ["payment_changed"])
+        change, = report["changes"]
+        self.assertEqual(change["order"], "SYN-DEPOSIT-01")
+        self.assertEqual(change["payment_changes"], {
+            "Financial Status": {"left": "partially_paid", "right": "paid"},
+            "Paid at": {"left": "", "right": "2026-12-10T15:15:00+00:00"}})
+        for flags in ([], ["--finance-reply"]):
+            run = self.run_cli(*pair, *flags)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            for term in ("partially_paid -> paid", "Paid at: [blank]", "line 2", "CAPTURE or SALE",
+                         "neither collection nor bank receipt", "0.00 USD"):
+                self.assertIn(term, run.stdout)
+
+    def test_payment_columns_are_independent_and_use_instants(self):
+        base = ["Name", "Created at", "Total", "Currency"]
+        order = ["A", STAMP, "10", "USD"]
+        def export(name, extra, values):
+            return self.write(name, [order + values], base + extra)
+        a = export("a", ["Paid at"], [STAMP])
+        b = export("b", ["Paid at"], ["2026-05-01 00:00:00 +0000"])
+        self.assertEqual(self.result(a, b)["changes"], [])
+        b = export("b", ["Paid at"], [""])
+        self.assertIn("Paid at", self.result(a, b)["changes"][0]["payment_changes"])
+        c = export("c", ["Financial Status"], ["paid"])
+        self.assertEqual(self.result(a, c)["changes"], [])
+        d = export("d", ["Financial Status", "Outstanding Balance"], ["pending", ""])
+        self.assertEqual(list(self.result(c, d)["changes"][0]["payment_changes"]), ["Financial Status"])
+        b = export("b", ["Paid at"], ["malformed"])
+        self.assertIn("right, line 2: Paid at", self.run_cli(a, b).stderr)
+
+    def test_installment_balance_changes_without_status_or_total_change(self):
+        header = ["Name", "Created at", "Total", "Currency", "Financial Status", "Paid at"]
+        order = ["SYN-DEPOSIT-01", STAMP, "3000", "USD", "partially_paid", ""]
+        def snapshot(name, balance):
+            return self.write(name, [order + [balance]], header + ["Outstanding Balance"])
+        left = snapshot("a.csv", "1500")
+        right = snapshot("b.csv", "500.00")
+        report = self.result(left, right)
+        change, = report["changes"]
+        self.assertEqual(change["payment_changes"], {"Outstanding Balance": {"left": "1500.00", "right": "500.00"}})
+        self.assertEqual((change["delta_minor"], report["delta_minor"]), (0, 0))
+        self.assertEqual(list(report["review_groups"]), ["payment_changed"])
+        for flags in ([], ["--finance-reply"]):
+            text = self.run_cli(left, right, *flags).stdout
+            self.assertIn("Outstanding Balance: 1500.00 -> 500.00", text)
+            self.assertIn("neither collection nor bank receipt", text)
+        self.assertEqual(self.result(left, snapshot("same", "1500.00"))["changes"], [])
+        self.assertEqual(self.result(left, self.write("missing", [order], header))["changes"], [])
+        self.assertEqual(self.result(left, snapshot("blank", ""))["changes"], [])
+        self.assertEqual(self.result(left, snapshot("zero", "0"))["changes"][0]["payment_changes"]
+                         ["Outstanding Balance"]["right"], "0.00")
+        self.assertIn("right, line 2", self.run_cli(left, snapshot("bad", "1.001")).stderr)
+
     def test_timestamp_only_and_offsetting_changes(self):
         left = self.write("a", [(k, STAMP, "10", "EUR") for k in "ABC"])
         right = self.write("b", [("A", STAMP, "11", "EUR"), ("B", STAMP, "9", "EUR"),
@@ -62,7 +120,10 @@ class BusinessChecks(unittest.TestCase):
         args = (packet / "morning.csv", packet / "afternoon.csv")
         reply = self.run_cli(*args, "--review-refunds", "--finance-reply")
         self.assertEqual(reply.returncode, 0, reply.stderr)
-        self.assertEqual(reply.stdout, (packet / "draft.txt").read_text(encoding="utf-8"))
+        # The stored draft is historical evaluation evidence, not a live output snapshot.
+        for heading in ("Confirmed from the supplied files:", "Possible causes (not confirmed):",
+                        "Evidence needed before closing:"):
+            self.assertIn(heading, reply.stdout)
         self.assertNotIn(str(packet), reply.stdout)
         self.assertIn('"morning.csv" line 3 (85.00 GBP', reply.stdout)
         self.assertIn('"afternoon.csv" line 4 (6.00 GBP)', reply.stdout)
@@ -82,6 +143,141 @@ class BusinessChecks(unittest.TestCase):
         demo = self.run_cli(SKILL / "examples/before.csv", SKILL / "examples/after.csv", "--finance-reply")
         self.assertEqual(demo.returncode, 0)
         self.assertIn("Fictional demo orders", demo.stdout)
+
+    def test_finance_reply_accounts_for_orders_not_shown(self):
+        left = self.write("left.csv", [(k, STAMP, "10", "USD") for k in "ABCD"])
+        right = self.write("right.csv", [(k, STAMP, total, "USD")
+                                        for k, total in zip("ABCD", ("15", "14", "13", "8"))])
+        for first, second, bridge in (
+            (left, right, "Shown orders: +12.00 USD; remaining 1 order: -2.00 USD; net: +10.00 USD."),
+            (right, left, "Shown orders: -12.00 USD; remaining 1 order: +2.00 USD; net: -10.00 USD."),
+        ):
+            with self.subTest(first=first.name):
+                reply = self.run_cli(first, second, "--finance-reply")
+                self.assertEqual(reply.returncode, 0, reply.stderr)
+                self.assertIn(bridge, reply.stdout)
+                self.assertNotIn("- D:", reply.stdout)
+                self.assertIn("Source references", reply.stdout.splitlines()[-1])
+
+    def test_mxn_uses_two_decimal_places_in_finance_reply(self):
+        left = self.write("early.csv", [("A", STAMP, "20.25", "MXN")])
+        right = self.write("late.csv", [("A", STAMP, "12.05", "MXN")])
+        result = self.result(left, right)
+        self.assertEqual((result["currency"], result["precision"], result["delta_minor"]),
+                         ("MXN", 2, -820))
+        reply = self.run_cli(left, right, "--finance-reply")
+        self.assertEqual(reply.returncode, 0, reply.stderr)
+        self.assertIn("The file difference is -8.20 MXN", reply.stdout)
+        invalid = self.write("invalid.csv", [("A", STAMP, "12.051", "MXN")])
+        rejected = self.run_cli(left, invalid, "--finance-reply")
+        self.assertEqual(rejected.returncode, 2)
+        self.assertIn("exceeds currency precision", rejected.stderr)
+
+    def test_finance_reply_reports_declared_metadata_without_inferring_missing_values(self):
+        left = self.write("early.csv", [("X", STAMP, "30", "USD")])
+        right = self.write("late.csv", [("X", STAMP, "20", "USD")])
+        reply = self.run_cli(left, right, "--finance-reply", "--left-exported-at", "09:00 (zone unknown)",
+                             "--right-date-range", "2026-04-01 to 2026-04-30")
+        self.assertEqual(reply.returncode, 0, reply.stderr)
+        self.assertIn('Left "early.csv" | export snapshot: 09:00 (zone unknown) | export date range: not provided',
+                      reply.stdout)
+        self.assertIn('Right "late.csv" | export snapshot: not provided | export date range: 2026-04-01 to 2026-04-30',
+                      reply.stdout)
+        self.assertIn("Open: order differences located; business cause not verified", reply.stdout)
+        facts, hypotheses = reply.stdout.split("Possible causes (not confirmed):")
+        self.assertIn("-10.00 USD", facts)
+        self.assertNotIn("refund", facts)
+        self.assertIn("No business cause inferred", hypotheses)
+        self.assertIn("transaction ID", hypotheses)
+        self.assertIn("Export scope is unconfirmed", hypotheses)
+        self.assertEqual(self.run_cli(left, right, "--json", "--left-exported-at", "09:00").returncode, 2)
+        invalid = self.run_cli(left, right, "--finance-reply", "--left-exported-at", "09:00\nFake")
+        self.assertEqual(invalid.returncode, 2)
+        self.assertIn("printable characters on one line", invalid.stderr)
+
+    def test_finance_reply_uses_declared_metric_and_direction_without_deciding_payment(self):
+        a = self.write("before.csv", [("X", STAMP, "2499", "USD")])
+        b = self.write("after.csv", [("X", STAMP, "3198", "USD")])
+        for left, right, metric, expected, not_expected in [
+            (a, b, "order-total", "matching successful sale or capture", "refund"),
+            (b, a, "order-total", "removed items", "successful refund"),
+            (a, b, "net-paid-after-refunds", "check successful collections", "outstanding balance"),
+            (b, a, "net-paid-after-refunds", "match any successful refund", "successful sale or capture"),
+        ]:
+            with self.subTest(metric=metric, check=expected):
+                reply = self.run_cli(left, right, "--finance-reply", "--amount-metric", metric)
+                self.assertEqual(reply.returncode, 0, reply.stderr)
+                self.assertIn("(operator-declared)", reply.stdout)
+                self.assertIn(expected, reply.stdout)
+                self.assertNotIn(not_expected, reply.stdout)
+                self.assertIn("Payment collection not verified by these files", reply.stdout)
+                self.assertIn("provider's payout records separately", reply.stdout)
+        self.assertEqual(self.run_cli(a, b, "--json", "--amount-metric", "order-total").returncode, 2)
+        self.assertEqual(self.run_cli(a, b, "--finance-reply", "--amount-metric", "captured").returncode, 2)
+
+    def test_finance_reply_reproduces_mxn_customer_cases(self):
+        edit_before = self.write("before-edit.csv", [("SYN-EDIT-01", STAMP, "2499.00", "MXN")])
+        edit_after = self.write("after-edit.csv", [("SYN-EDIT-01", STAMP, "3198.00", "MXN")])
+        unchanged = [("#CL-10483", STAMP, "1299.00", "MXN"), ("#CL-10484", STAMP, "1599.00", "MXN")]
+        morning = self.write("synthetic-morning.csv", [("#CL-10482", STAMP, "1947.00", "MXN"), *unchanged])
+        afternoon = self.write("synthetic-afternoon.csv", [("#CL-10482", STAMP, "1048.00", "MXN"), *unchanged])
+        cases = [
+            (edit_before, edit_after, "order-total", "699.00", "SYN-EDIT-01", "order total",
+             ("2499.00", "3198.00"),
+             ("outstanding balance at the export cutoff", "successful sale or capture",
+              "an authorization alone does not verify collection", "provider's payout records separately")),
+            (morning, afternoon, "net-paid-after-refunds", "-899.00", "#CL-10482", "net paid after refunds",
+             ("4845.00", "3946.00"),
+             ("match any successful refund or adjustment", "export snapshot: 09:00",
+              "export snapshot: 17:00", "export date range: not provided")),
+        ]
+        for left, right, metric, delta, order, label, totals, evidence in cases:
+            with self.subTest(metric=metric):
+                flags = ("--left-exported-at", "09:00", "--right-exported-at", "17:00") if left == morning else ()
+                reply = self.run_cli(left, right, "--finance-reply", "--amount-metric", metric, *flags)
+                self.assertEqual(reply.returncode, 0, reply.stderr)
+                self.assertIn(f"The file difference is {delta} MXN", reply.stdout)
+                self.assertIn(f"Compared amount: {label} (operator-declared)", reply.stdout)
+                self.assertIn("Reconciliation status: Open:", reply.stdout)
+                self.assertIn("Payment collection not verified by these files", reply.stdout)
+                self.assertIn(f'{order} order [left "{left.name}" L2, right "{right.name}" L2]',
+                              reply.stdout.splitlines()[-1])
+                for total in totals:
+                    self.assertIn(f"totals {total} MXN", reply.stdout)
+                for check in evidence:
+                    self.assertIn(check, reply.stdout)
+
+    def test_finance_metric_keeps_both_checks_when_amount_changes_offset(self):
+        a = self.write("before.csv", [("X", STAMP, "10", "USD"), ("Y", STAMP, "20", "USD")])
+        b = self.write("after.csv", [("X", STAMP, "20", "USD"), ("Y", STAMP, "10", "USD")])
+        reply = self.run_cli(a, b, "--finance-reply", "--amount-metric", "order-total")
+        self.assertEqual(reply.returncode, 0, reply.stderr)
+        self.assertIn("The file difference is 0.00 USD", reply.stdout)
+        self.assertIn("For a higher order total", reply.stdout)
+        self.assertIn("For a lower order total", reply.stdout)
+
+    def test_finance_status_never_closes_on_equal_totals(self):
+        left = self.write("early.csv", [("X", STAMP, "30", "USD"), ("Y", STAMP, "20", "USD")])
+        offset = self.write("late.csv", [("X", STAMP, "20", "USD"), ("Y", STAMP, "30", "USD")])
+        disjoint = self.write("other.csv", [("Z", STAMP, "50", "USD")])
+        for right, expected in [(left, "no differences in the fields compared"),
+                                (offset, "order differences located"),
+                                (disjoint, "export comparability needs review")]:
+            with self.subTest(right=right):
+                reply = self.run_cli(left, right, "--finance-reply", "--scope-confirmed")
+                self.assertEqual(reply.returncode, 0, reply.stderr)
+                self.assertIn("Reconciliation status: Open: " + expected, reply.stdout)
+
+    def test_finance_status_checks_recorded_refunds_even_when_order_fields_agree(self):
+        header = ["Name", "Created at", "Total", "Currency", "Refunded Amount"]
+        a = self.write("a.csv", [("X", STAMP, "5", "USD", "0")], header)
+        for amount, expected in [("2", "recorded refund differences located"),
+                                 ("", "order fields agree; recorded refund comparison is incomplete")]:
+            with self.subTest(amount=amount):
+                b = self.write("b.csv", [("X", STAMP, "5", "USD", amount)], header)
+                reply = self.run_cli(a, b, "--finance-reply", "--review-refunds")
+                self.assertEqual(reply.returncode, 0, reply.stderr)
+                self.assertIn("Reconciliation status: Open: " + expected, reply.stdout)
 
     def test_no_shared_keys_routes_to_export_scope_even_if_totals_and_scope_match(self):
         a = self.write("a", [("#101", STAMP, "25", "USD")])

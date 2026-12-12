@@ -6,7 +6,7 @@ license: MIT
 
 # FolioDelta
 
-For a short reply to Finance, run `--finance-reply` and add `--review-refunds` when appropriate. When editing, carry over the final source-reference line and keep the filename and physical line beside any additional example you retain. Review file basenames for sensitive names before sharing. Deliver the draft to the operator.
+For a short reply to Finance, run `--finance-reply` and add `--review-refunds` when appropriate. If the operator confirms both files use the same amount definition, pass `--amount-metric order-total` or `--amount-metric net-paid-after-refunds` as applicable. A generic `total` header alone does not establish the metric. Use the per-file `--left-exported-at`, `--right-exported-at`, `--left-date-range` and `--right-date-range` options for supplied export metadata. Order creation times do not establish export cutoffs. Keep confirmed findings, possible causes and closure evidence distinct. Preserve subtotals for displayed and omitted orders, the final source references and the filename and physical line for each example. Check filenames and metadata for sensitive details before sharing. Deliver the draft to the operator.
 
 Help the operator decide which original records to inspect before explaining a difference to a colleague. The local comparator requires Python 3.10 or newer and uses only its standard library.
 
@@ -18,10 +18,12 @@ Help the operator decide which original records to inspect before explaining a d
 python scripts/compare.py examples/before.csv examples/after.csv
 ```
 
-4. On exit 2, relay the side, line and reason. Ask for the smallest correction needed. Never infer a refund, silently aggregate duplicate order totals, trim records to force equality, or convert currencies. A zero delta can hide offsetting or timestamp-only changes. Check the change list.
+4. On exit 2, relay the side, line and reason. Ask for the smallest correction needed. Never infer a refund, silently aggregate duplicate order totals, trim records to force equality, or convert currencies. Check the change list even at zero delta. Cite both source lines for changes to shared Shopify `Financial Status`, `Paid at` and `Outstanding Balance` fields. Skip missing or blank balances. A lower recorded balance can flag an installment for review. Leave the deposit, final payment amount, collection and bank receipt unverified without separate evidence.
 5. Return the file-level difference, the largest contributing orders and their source lines, the strongest claim supported, and the next check. For a proposed explanation, quote the specific claim, mark it supported, contradicted or unknown, and identify what would resolve it. Same monthly grouping does not establish equal exposure. A single-sided order needs source verification. Match the user's language; supply the English handoff when requested. Leave owner acceptance, resolution, time saved and commercial impact unfilled until observed.
 
 For a team handoff, use the full-file `review_groups` to account for increases, decreases and time-only changes beyond the ten displayed orders. Use the [merchant handoff guide](references/merchant-handoff.md) when the question concerns a missing order, return versus refund, bank deposit, or a zero-net comparison. Request one piece of evidence the suggested colleague can actually retrieve.
+
+When Finance asks whether an increase in order total was collected or reached the merchant, follow the [additional payment review](references/merchant-handoff.md#additional-payment-after-an-order-edit). Use the CSV result for the order delta and cite any operator-supplied payment or settlement records separately. Preserve the evidence and timestamp for each verification status. With only order exports, leave authorization, collection, and settlement unverified.
 
 For the bundled demo label all data fictional. Business files and reports stay with the operator; confirm the intended recipient before sharing externally. Using a cloud coding agent may send tool output to its provider. For sensitive files run the CLI locally and share only approved aggregate findings.
 
